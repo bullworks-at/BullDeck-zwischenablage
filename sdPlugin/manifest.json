@@ -1,0 +1,23 @@
+{
+  "Name": "Zwischenablage",
+  "Version": "1.0.0.0",
+  "Author": "bullworks-at",
+  "URL": "https://github.com/bullworks-at/BullDeck-Zwischenablage",
+  "Description": "Tasten mit hinterlegtem Text: ein Druck legt ihn in die Zwischenablage – als reinen Text (ASCII) oder formatiert (RTF). Nur für Windows.",
+  "Icon": "imgs/plugin",
+  "Category": "Zwischenablage",
+  "CategoryIcon": "imgs/plugin",
+  "CodePath": "Zwischenablage.exe",
+  "PropertyInspectorPath": "pi.html",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [ { "Platform": "windows", "MinimumVersion": "10" } ],
+  "Actions": [
+    { "UUID": "com.github.bullworks-at.zwischenablage.ascii", "Name": "ASCII kopieren", "Icon": "imgs/ascii",
+      "Tooltip": "Hinterlegten Text (bis 5000 Zeichen) ohne Formatierung in die Zwischenablage kopieren", "Controllers": [ "Keypad" ],
+      "States": [ { "Image": "imgs/key-ascii", "ShowTitle": false } ] },
+    { "UUID": "com.github.bullworks-at.zwischenablage.rtf", "Name": "RTF kopieren", "Icon": "imgs/rtf",
+      "Tooltip": "Hinterlegten formatierten Text (bis 5000 Zeichen) in die Zwischenablage kopieren", "Controllers": [ "Keypad" ],
+      "States": [ { "Image": "imgs/key-rtf", "ShowTitle": false } ] }
+  ]
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 14px 22px; background: transparent; color: #1D2025; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .f { margin-bottom: 12px; }
+  label.l { display: block; margin-bottom: 5px; color: #1D2025; font-weight: 600; font-size: 14px; }
+  .help { color: #5C6470; font-size: 14px; margin-top: 4px; }
+  .count { text-align: right; color: #5C6470; font-size: 13px; margin-top: 3px; }
+  .count.full { color: #C62828; font-weight: 600; }
+  [hidden] { display: none !important; }
+  textarea, .editor { width: 100%; box-sizing: border-box; min-height: 260px; padding: 8px 10px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  textarea { resize: vertical; }
+  .editor { border-top-left-radius: 0; border-top-right-radius: 0; overflow: auto; max-height: 520px; outline: none; }
+  .editor:focus, textarea:focus { border-color: #56B4E9; }
+  .editor:empty::before { content: attr(data-placeholder); color: #9AA0A8; }
+  .editor ul, .editor ol { margin: 4px 0; padding-left: 24px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 5px; border: 1px solid #CDD1D7; border-bottom: none; border-radius: 6px 6px 0 0; background: #F4F5F7; }
+  .bar button { min-width: 30px; height: 28px; padding: 0 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #1D2025; font: inherit; cursor: pointer; }
+  .bar button:hover { background: #E3E6EA; border-color: #CDD1D7; }
+  .bar button.on { background: #DCEBF7; border-color: #56B4E9; }
+  .bar .sep { width: 1px; height: 20px; background: #CDD1D7; margin: 0 3px; }
+  .bar input[type=color] { width: 34px; height: 26px; padding: 0 2px; border: 1px solid #CDD1D7; border-radius: 5px; background: #fff; }
+</style>
+</head>
+<body>
+
+<!-- ASCII kopieren -->
+<div id="asciiBox" hidden>
+<div class="f">
+  <label class="l" for="text">Text</label>
+  <textarea id="text" maxlength="5000" placeholder="Text, der beim Drücken in die Zwischenablage kopiert wird …"></textarea>
+  <div class="count" id="textCount"></div>
+  <div class="help">Ein Druck auf die Taste kopiert den Text ohne Formatierung in die Zwischenablage; mit Strg+V einfügen. Text auf der Taste: Anzeigetext in der Haupt Konfiguration.</div>
+</div>
+</div>
+
+<!-- RTF kopieren -->
+<div id="rtfBox" hidden>
+<div class="f">
+  <label class="l" id="rtfLabel">Formatierter Text</label>
+  <div class="bar" role="toolbar" aria-labelledby="rtfLabel">
+    <button type="button" data-cmd="bold" title="Fett (Strg+B)"><b>F</b></button>
+    <button type="button" data-cmd="italic" title="Kursiv (Strg+I)"><i>K</i></button>
+    <button type="button" data-cmd="underline" title="Unterstrichen (Strg+U)"><u>U</u></button>
+    <button type="button" data-cmd="strikeThrough" title="Durchgestrichen"><s>S</s></button>
+    <span class="sep"></span>
+    <input type="color" id="color" value="#C62828" title="Schriftfarbe für den markierten Text">
+    <button type="button" id="colorApply" title="Markierten Text in dieser Farbe">A</button>
+    <span class="sep"></span>
+    <button type="button" data-cmd="insertUnorderedList" title="Aufzählung">• Liste</button>
+    <button type="button" data-cmd="insertOrderedList" title="Nummerierung">1. Liste</button>
+    <span class="sep"></span>
+    <button type="button" id="clear" title="Formatierung des markierten Texts entfernen">Format entfernen</button>
+  </div>
+  <div class="editor" id="editor" contenteditable="true" data-placeholder="Text eingeben oder einfügen und formatieren …" aria-labelledby="rtfLabel"></div>
+  <div class="count" id="rtfCount"></div>
+  <div class="help">Ein Druck auf die Taste kopiert den Text mit Formatierung (RTF und HTML, dazu als reiner Text) in die Zwischenablage. Word, Outlook, Teams und Browser übernehmen beim Einfügen (Strg+V) die Formatierung. Eingefügter Text kommt ohne fremde Formatierung herein.</div>
+</div>
+</div>
+
+<script>
+const MAX = 5000;
+let ws, ctx, settings = {}, rtf = false, timer;
+const $ = id => document.getElementById(id);
+const save = () => ws?.readyState === 1 && ws.send(JSON.stringify({ event: "setSettings", context: ctx, payload: settings }));
+const saveSoon = () => { clearTimeout(timer); timer = setTimeout(save, 400); };   // nicht bei jedem Buchstaben speichern
+const fmt = n => n.toLocaleString("de-AT") + " / 5.000 Zeichen";
+function count(el, n) { el.textContent = fmt(n); el.classList.toggle("full", n >= MAX); }
+
+// ---------- ASCII
+$("text").oninput = e => { settings.text = e.target.value.slice(0, MAX); count($("textCount"), settings.text.length); saveSoon(); };
+$("text").onblur = () => { clearTimeout(timer); save(); };
+
+// ---------- RTF
+const ed = $("editor");
+document.execCommand("styleWithCSS", false, false);   // <b>, <i>, <font color> statt Stilangaben
+const textLen = () => ed.innerText.replace(/\n$/, "").length;
+let range = null;
+document.addEventListener("selectionchange", () => {
+  const s = document.getSelection();
+  if (s.rangeCount && ed.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange();
+  updateBar();
+});
+function restore() {
+  ed.focus();
+  if (range) { const s = document.getSelection(); s.removeAllRanges(); s.addRange(range); }
+}
+function changed() {
+  settings.html = ed.innerHTML;
+  count($("rtfCount"), textLen());
+  saveSoon();
+  updateBar();
+}
+function updateBar() {
+  document.querySelectorAll(".bar button[data-cmd]").forEach(b => {
+    let on = false; try { on = document.queryCommandState(b.dataset.cmd); } catch { }
+    b.classList.toggle("on", on && ed.contains(document.getSelection().anchorNode));
+  });
+}
+document.querySelectorAll(".bar button[data-cmd]").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault());   // Markierung im Editor behalten
+  b.addEventListener("click", () => { restore(); document.execCommand(b.dataset.cmd); changed(); });
+});
+const applyColor = () => { restore(); document.execCommand("foreColor", false, $("color").value); changed(); };
+$("colorApply").addEventListener("mousedown", e => e.preventDefault());
+$("colorApply").onclick = applyColor;
+$("colorApply").style.color = $("color").value;
+$("color").addEventListener("input", () => { $("colorApply").style.color = $("color").value; applyColor(); });
+$("clear").addEventListener("mousedown", e => e.preventDefault());
+$("clear").onclick = () => { restore(); document.execCommand("removeFormat"); changed(); };
+ed.addEventListener("input", changed);
+ed.addEventListener("blur", () => { clearTimeout(timer); save(); });
+// Höchstens 5000 Zeichen
+ed.addEventListener("beforeinput", e => {
+  if (!e.inputType.startsWith("insert") || e.inputType === "insertParagraph" && textLen() < MAX) return;
+  const sel = document.getSelection().toString().length;
+  if (textLen() - sel >= MAX) e.preventDefault();
+});
+// Einfügen nur als reiner Text (fremde Formatierung würde beim Kopieren nicht so ankommen)
+ed.addEventListener("paste", e => {
+  e.preventDefault();
+  let t = (e.clipboardData || window.clipboardData).getData("text/plain").replace(/\r\n/g, "\n");
+  const room = MAX - (textLen() - document.getSelection().toString().length);
+  if (room <= 0) return;
+  document.execCommand("insertText", false, t.slice(0, room));
+});
+
+function fill() {
+  if (rtf) {
+    if (document.activeElement !== ed) ed.innerHTML = settings.html || "";
+    count($("rtfCount"), textLen());
+  } else {
+    if (document.activeElement !== $("text")) $("text").value = settings.text || "";
+    count($("textCount"), $("text").value.length);
+  }
+}
+
+// Wird von BullDeck aufgerufen (Stream-Deck-Schnittstelle)
+function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+  ctx = uuid;
+  const a = JSON.parse(actionInfo);
+  rtf = (a.action || "").endsWith(".rtf");
+  $("asciiBox").hidden = rtf;
+  $("rtfBox").hidden = !rtf;
+  settings = a.payload.settings || {};
+  fill();
+  ws = new WebSocket("ws://127.0.0.1:" + port);
+  ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
+  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; fill(); } };
+}
+</script>
+</body>
+</html>
