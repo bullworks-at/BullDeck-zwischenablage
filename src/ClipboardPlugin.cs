@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace Zwischenablage;
 
 /// <summary>Einstellungen einer Taste.</summary>
-public sealed record ClipSettings(string Text, string Html)
+public sealed record ClipSettings(string Text, string Html, string Icon = "", bool IconBlue = false)
 {
     /// <summary>Höchstens so viele Zeichen Text (bei RTF: sichtbarer Text).</summary>
     public const int MaxLength = 5000;
@@ -20,7 +20,7 @@ public sealed record ClipSettings(string Text, string Html)
         string Str(string k) => s?[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : "";
         var t = Str("text"); if (t.Length > MaxLength) t = t[..MaxLength];
         var h = Str("html"); if (h.Length > MaxHtml) h = h[..MaxHtml];
-        return new ClipSettings(t, h);
+        return new ClipSettings(t, h, Str("icon").Trim(), Str("iconColor") == "blue");
     }
 }
 
@@ -118,6 +118,16 @@ public static class ClipboardPlugin
                     }
                 UpdateKey(ctx!);
                 break;
+            case "sendToPlugin":
+                // Der Editor fragt nach den installierten Schriften (der Browser darf sie nicht selbst auflisten)
+                if (m["payload"]?["getFonts"] is not null)
+                {
+                    var arr = new JsonArray();
+                    try { foreach (var f in Fonts.Installed()) arr.Add(f); }
+                    catch (Exception e) { Log.Error("Schriften: " + e.Message); }
+                    Send(new JsonObject { ["event"] = "sendToPropertyInspector", ["context"] = ctx, ["action"] = action, ["payload"] = new JsonObject { ["fonts"] = arr } });
+                }
+                break;
             case "keyDown":
                 lock (Lock)
                 {
@@ -170,7 +180,7 @@ public static class ClipboardPlugin
             if (!Contexts.TryGetValue(ctx, out var c)) return;
             var s = ClipSettings.Parse(c.Settings);
             bool empty = c.Rtf ? RichText.Convert(s.Html).Plain.Length == 0 : s.Text.Length == 0;
-            img = KeyImages.DataUrl(c.Rtf, c.Title, Environment.TickCount64 < c.OkUntil ? "ok" : empty ? "empty" : "", c.TitleColor);
+            img = KeyImages.DataUrl(c.Rtf, c.Title, Environment.TickCount64 < c.OkUntil ? "ok" : empty ? "empty" : "", c.TitleColor, Symbols.DataUrl(s.Icon, s.IconBlue));
             if (img == c.Image) return;
             c.Image = img;
         }

@@ -29,6 +29,18 @@ public class RichTextTests
     }
 
     [Fact]
+    public void Schriftart_und_Groesse()
+    {
+        var r = RichText.Convert("A <font face=\"Georgia\"><span style=\"font-size: 14pt;\">gross</span></font> <font face=\"'Times New Roman', serif\">T</font>");
+        Assert.Contains("{\\f0\\fnil Calibri;}{\\f1\\fnil Georgia;}{\\f2\\fnil Times New Roman;}", r.Rtf);
+        Assert.Contains("\\f1\\fs28 gross", r.Rtf);
+        Assert.Contains("\\f2\\fs22 T", r.Rtf);
+        Assert.Equal("A gross T", r.Plain);
+        Assert.Equal("<font style=\"font-family:'Georgia'\"><span style=\"font-size:14pt\">g</span></font>",
+            RichText.Sanitize("<font face=\"Georgia\"><span style=\"font-size: 14pt;\">g</span></font>"));
+    }
+
+    [Fact]
     public void Listen_und_Absaetze()
     {
         var r = RichText.Convert("Start<ul><li>eins</li><li>zwei</li></ul><ol><li>A</li></ol><div>Ende</div>");
@@ -62,6 +74,18 @@ public class RichTextTests
         var s = ClipSettings.Parse(new JsonObject { ["text"] = new string('x', 6000) });
         Assert.Equal(5000, s.Text.Length);
         Assert.Equal("", ClipSettings.Parse(null).Html);
+    }
+
+    [Fact]
+    public void Gewaehltes_Symbol_ersetzt_das_Klemmbrett()
+    {
+        var svg = KeyImages.Svg(true, "", "", "#FFFFFF", "data:image/png;base64,AAAA");
+        Assert.Contains("<image x='23' y='23' width='98' height='98' href='data:image/png;base64,AAAA'", svg);
+        Assert.Contains("<image x='45.6'", KeyImages.Svg(false, "Mail", "", "#FFFFFF", "data:image/png;base64,AAAA"));
+        Assert.Null(Symbols.DataUrl("", false));
+        Assert.Null(Symbols.DataUrl("gibtsnicht", false));
+        var s = ClipSettings.Parse(new JsonObject { ["icon"] = "signatur", ["iconColor"] = "blue" });
+        Assert.Equal(("signatur", true), (s.Icon, s.IconBlue));
     }
 
     [Fact]

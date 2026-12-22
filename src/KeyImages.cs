@@ -31,7 +31,8 @@ public static class KeyImages
     /// <param name="caption">Anzeigetext aus BullDeck; leer = kein Text.</param>
     /// <param name="state">"" normal, "ok" gerade kopiert, "empty" kein Text hinterlegt.</param>
     /// <param name="textColor">Schriftfarbe aus BullDeck (titleColor).</param>
-    public static string Svg(bool rtf, string caption, string state, string textColor = Fg)
+    /// <param name="symbol">Gewähltes Symbol (PNG-Data-URL) statt des Klemmbretts.</param>
+    public static string Svg(bool rtf, string caption, string state, string textColor = Fg, string? symbol = null)
     {
         var sb = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg' width='144' height='144' viewBox='0 0 144 144'>");
         if (state == "ok") sb.Append("<rect width='144' height='144' fill='").Append(Ok).Append("'/>");
@@ -39,8 +40,12 @@ public static class KeyImages
         string icon = rtf ? RtfIcon(Fg, accent) : AsciiIcon(Fg, accent);
         caption = caption.Replace("\r", "").Replace('\n', ' ').Trim();
         if (caption.Length == 0)
+        {
+            if (symbol != null) return sb.Append("<image x='23' y='23' width='98' height='98' href='").Append(symbol).Append("'/></svg>").ToString();
             return sb.Append("<g transform='translate(23 23) scale(4.0833)'>").Append(icon).Append("</g></svg>").ToString();
-        sb.Append("<g transform='translate(45.6 18) scale(2.2)'>").Append(icon).Append("</g>");
+        }
+        if (symbol != null) sb.Append("<image x='45.6' y='18' width='52.8' height='52.8' href='").Append(symbol).Append("'/>");
+        else sb.Append("<g transform='translate(45.6 18) scale(2.2)'>").Append(icon).Append("</g>");
         string text = state == "ok" ? "Kopiert" : state == "empty" ? "leer" : caption;
         string color = state == "empty" ? Warn : state == "ok" ? Fg : CleanColor(textColor);
         var t = text.Length <= 13 ? text : text[..12].TrimEnd() + "…";
@@ -49,8 +54,8 @@ public static class KeyImages
         return sb.Append("</svg>").ToString();
     }
 
-    public static string DataUrl(bool rtf, string caption, string state, string textColor = Fg) =>
-        "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Svg(rtf, caption, state, textColor)));
+    public static string DataUrl(bool rtf, string caption, string state, string textColor = Fg, string? symbol = null) =>
+        "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(Svg(rtf, caption, state, textColor, symbol)));
 
     /// <summary>Nur #RRGGBB übernehmen, sonst weiß.</summary>
     public static string CleanColor(string? c) => c != null && Regex.IsMatch(c, "^#[0-9a-fA-F]{6}$") ? c : Fg;

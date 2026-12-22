@@ -1,9 +1,9 @@
 {
   "Name": "Zwischenablage",
-  "Version": "1.0.0.0",
+  "Version": "1.0.1.0",
   "Author": "bullworks-at",
   "URL": "https://github.com/bullworks-at/BullDeck-Zwischenablage",
-  "Description": "Tasten mit hinterlegtem Text: ein Druck legt ihn in die Zwischenablage – als reinen Text (ASCII) oder formatiert (RTF). Nur für Windows.",
+  "Description": "Tasten mit hinterlegtem Text: ein Druck legt ihn in die Zwischenablage – als reinen Text (ASCII, z. B. für KI-Prompts) oder formatiert (RTF, z. B. für Signaturen in Outlook oder Word). Nur für Windows.",
   "Icon": "imgs/plugin",
   "Category": "Zwischenablage",
   "CategoryIcon": "imgs/plugin",

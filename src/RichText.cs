@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Zwischenablage;
 
 /// <summary>
-/// Wandelt das HTML aus dem Editor (Fett, Kursiv, Unterstrichen, Durchgestrichen, Schriftfarbe, Aufzählungen,
+/// Wandelt das HTML aus dem Editor (Schriftart, Schriftgröße, Fett, Kursiv, Unterstrichen, Durchgestrichen, Schriftfarbe, Aufzählungen,
 /// Absätze) in RTF, in reinen Text und in das Windows-Format „HTML Format“ um. Unbekannte Tags werden
 /// übergangen, ihr Text bleibt erhalten.
 /// </summary>
@@ -15,7 +15,14 @@ public static class RichText
     static readonly Regex Token = new(@"<(/?)([a-zA-Z0-9]+)([^>]*)>|([^<]+)", RegexOptions.Compiled);
     static readonly Regex ColorAttr = new(@"color\s*=\s*[""']?(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})|color\s*:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    sealed class Style { public bool B, I, U, S; public int Color; public Style Copy() => (Style)MemberwiseClone(); }
+    static readonly Regex FaceAttr = new(@"face\s*=\s*""([^""]*)""|face\s*=\s*'([^']*)'|font-family\s*:\s*([^;""]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static readonly Regex SizeAttr = new(@"font-size\s*:\s*([\d.]+)\s*(pt|px)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Standardschrift (wie im Editor): Calibri 11 pt.</summary>
+    public const string DefaultFont = "Calibri";
+    public const int DefaultSize = 11;
+
+    sealed class Style { public bool B, I, U, S; public int Color, Font; public int HalfPt = DefaultSize * 2; public Style Copy() => (Style)MemberwiseClone(); }
 
     /// <summary>Ergebnis: RTF-Dokument und reiner Text (für Programme ohne Formatierung).</summary>
     public sealed record Result(string Rtf, string Plain);
@@ -25,6 +32,7 @@ public static class RichText
         var body = new StringBuilder();
         var plain = new StringBuilder();
         var colors = new List<string>();      // Farbtabelle, Index 1…n
+        var fonts = new List<string> { DefaultFont };   // Schrifttabelle, \f0 = Standard
         var stack = new Stack<(string Tag, Style Style)>();
         var cur = new Style();
         var lists = new Stack<(bool Ordered, int Count)>();
@@ -41,14 +49,16 @@ public static class RichText
         void ApplyStyle(Style s)
         {
             body.Append(s.B ? "\\b" : "\\b0").Append(s.I ? "\\i" : "\\i0").Append(s.U ? "\\ul" : "\\ulnone").Append(s.S ? "\\strike" : "\\strike0")
-                .Append("\\cf").Append(s.Color).Append(' ');
+                .Append("\\cf").Append(s.Color).Append("\\f").Append(s.Font).Append("\\fs").Append(s.HalfPt).Append(' ');
         }
         void ListIndent() => body.Append(lists.Count > 0 ? $"\\pard\\li{360 * lists.Count}\\fi-260 " : "\\pard ");
 
+        bool skip = false;   // Inhalt von script/style ist kein Text
         foreach (Match m in Token.Matches(html))
         {
             if (m.Groups[4].Success)
             {
+                if (skip) continue;
                 var text = WebUtility.HtmlDecode(m.Groups[4].Value).Replace('\u00A0', ' ').Replace("\r", "").Replace("\n", " ");
                 if (text.Length == 0) continue;
                 if (lineStart) { ListIndent(); ApplyStyle(cur); }
@@ -59,6 +69,7 @@ public static class RichText
             }
             bool close = m.Groups[1].Value == "/";
             string tag = m.Groups[2].Value.ToLowerInvariant(), attrs = m.Groups[3].Value;
+            if (tag is "script" or "style") { skip = !close; continue; }
             switch (tag)
             {
                 case "br":
@@ -121,6 +132,23 @@ public static class RichText
             if (a.Contains("font-style: italic")) cur.I = true;
             if (a.Contains("underline")) cur.U = true;
             if (a.Contains("line-through")) cur.S = true;
+            var fm = FaceAttr.Match(attrs);
+            if (fm.Success)
+            {
+                var face = CleanFace(FaceOf(fm));
+                if (face.Length > 0)
+                {
+                    int fi = fonts.FindIndex(f => f.Equals(face, StringComparison.OrdinalIgnoreCase));
+                    if (fi < 0) { fonts.Add(face); fi = fonts.Count - 1; }
+                    cur.Font = fi;
+                }
+            }
+            var sm = SizeAttr.Match(attrs);
+            if (sm.Success && double.TryParse(sm.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var sz))
+            {
+                double pt = sm.Groups[2].Value.Equals("px", StringComparison.OrdinalIgnoreCase) ? sz * 0.75 : sz;
+                cur.HalfPt = Math.Clamp((int)Math.Round(pt * 2), 8, 400);
+            }
             var cm = ColorAttr.Match(attrs);
             if (cm.Success && ParseColor(cm.Groups[1].Success ? cm.Groups[1].Value : cm.Groups[2].Value) is { } col)
             {
@@ -134,12 +162,19 @@ public static class RichText
         // letzten Absatzwechsel weglassen (sonst hängt beim Einfügen eine Leerzeile an)
         var bodyText = body.ToString();
         if (bodyText.EndsWith("\\par\n")) bodyText = bodyText[..^5];
-        var rtf = new StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss Calibri;}}{\\colortbl ;");
+        var rtf = new StringBuilder("{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl");
+        for (int i = 0; i < fonts.Count; i++) rtf.Append("{\\f").Append(i).Append("\\fnil ").Append(Escape(fonts[i])).Append(";}");
+        rtf.Append("}{\\colortbl ;");
         foreach (var c in colors)
             rtf.Append($"\\red{System.Convert.ToInt32(c[1..3], 16)}\\green{System.Convert.ToInt32(c[3..5], 16)}\\blue{System.Convert.ToInt32(c[5..7], 16)};");
-        rtf.Append("}\n\\f0\\fs22 ").Append(bodyText).Append("}");
+        rtf.Append("}\n\\f0\\fs").Append(DefaultSize * 2).Append(' ').Append(bodyText).Append("}");
         return new Result(rtf.ToString(), plain.ToString().TrimEnd());
     }
+
+    static string FaceOf(Match m) => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+
+    /// <summary>Erster Name aus einer Schriftliste („'Segoe UI', sans-serif“ → „Segoe UI“).</summary>
+    static string CleanFace(string v) => WebUtility.HtmlDecode(v).Split(',')[0].Trim().Trim('\'', '"').Trim();
 
     /// <summary>#RGB, #RRGGBB oder rgb(r, g, b) → #RRGGBB.</summary>
     static string? ParseColor(string v)
@@ -192,10 +227,21 @@ public static class RichText
             if (tag is "script" or "style") { skip = m.Groups[1].Value != "/"; continue; }
             if (tag is not ("b" or "strong" or "i" or "em" or "u" or "s" or "strike" or "br" or "div" or "p" or "ul" or "ol" or "li" or "font" or "span")) continue;
             if (m.Groups[1].Value == "/") { if (tag != "br") sb.Append("</").Append(tag).Append('>'); continue; }
-            var cm = ColorAttr.Match(m.Groups[3].Value);
-            if (cm.Success && (tag is "font" or "span") && ParseColor(cm.Groups[1].Success ? cm.Groups[1].Value : cm.Groups[2].Value) is { } c)
-                sb.Append('<').Append(tag).Append(" style=\"color:").Append(c).Append("\">");
-            else sb.Append('<').Append(tag).Append('>');
+            var style = new StringBuilder();
+            if (tag is "font" or "span")
+            {
+                var at = m.Groups[3].Value;
+                var cm = ColorAttr.Match(at);
+                if (cm.Success && ParseColor(cm.Groups[1].Success ? cm.Groups[1].Value : cm.Groups[2].Value) is { } c) style.Append("color:").Append(c).Append(';');
+                var fm = FaceAttr.Match(at);
+                if (fm.Success && CleanFace(FaceOf(fm)) is { Length: > 0 } face && !face.Any(ch => ch is '<' or '>' or '"' or ';'))
+                    style.Append("font-family:'").Append(face.Replace("'", "")).Append("';");
+                var sm = SizeAttr.Match(at);
+                if (sm.Success) style.Append("font-size:").Append(sm.Groups[1].Value).Append(sm.Groups[2].Value.ToLowerInvariant()).Append(';');
+            }
+            sb.Append('<').Append(tag);
+            if (style.Length > 0) sb.Append(" style=\"").Append(style.ToString().TrimEnd(';')).Append('"');
+            sb.Append('>');
         }
         return sb.ToString();
     }

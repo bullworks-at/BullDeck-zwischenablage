@@ -6,11 +6,14 @@
   body { margin: 0; padding: 14px 22px; background: transparent; color: #1D2025; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
   .f { margin-bottom: 12px; }
   label.l { display: block; margin-bottom: 5px; color: #1D2025; font-weight: 600; font-size: 14px; }
+  #icon, #iconColor { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; font: inherit; }
   .help { color: #5C6470; font-size: 14px; margin-top: 4px; }
   .count { text-align: right; color: #5C6470; font-size: 13px; margin-top: 3px; }
   .count.full { color: #C62828; font-weight: 600; }
   [hidden] { display: none !important; }
-  textarea, .editor { width: 100%; box-sizing: border-box; min-height: 260px; padding: 8px 10px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  textarea, .editor { width: 100%; box-sizing: border-box; min-height: 260px; padding: 8px 10px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; }
+  textarea { font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .editor { font-family: Calibri, "Segoe UI", sans-serif; font-size: 11pt; line-height: 1.35; }
   textarea { resize: vertical; }
   .editor { border-top-left-radius: 0; border-top-right-radius: 0; overflow: auto; max-height: 520px; outline: none; }
   .editor:focus, textarea:focus { border-color: #56B4E9; }
@@ -21,10 +24,32 @@
   .bar button:hover { background: #E3E6EA; border-color: #CDD1D7; }
   .bar button.on { background: #DCEBF7; border-color: #56B4E9; }
   .bar .sep { width: 1px; height: 20px; background: #CDD1D7; margin: 0 3px; }
+  .bar select { height: 28px; padding: 0 4px; border: 1px solid #CDD1D7; border-radius: 5px; background: #fff; color: #1D2025; font: inherit; }
+  .bar #font { width: 170px; }
+  .bar #size { width: 64px; }
   .bar input[type=color] { width: 34px; height: 26px; padding: 0 2px; border: 1px solid #CDD1D7; border-radius: 5px; background: #fff; }
 </style>
 </head>
 <body>
+
+<div class="f">
+  <label class="l" for="icon">Symbol</label>
+  <select id="icon">
+    <option value="">Standard (Klemmbrett)</option>
+    <option value="fuellfeder">Füllfeder</option>
+    <option value="unterschrift">Unterschrift</option>
+    <option value="unterschrift-feder">Unterschrift mit Füllfeder</option>
+    <option value="dokument">Signiertes Dokument</option>
+    <option value="signatur">Digitale Signatur</option>
+  </select>
+</div>
+<div class="f" id="iconColorBox">
+  <label class="l" for="iconColor">Farbe des Symbols</label>
+  <select id="iconColor">
+    <option value="">Weiß (für dunkle Tasten)</option>
+    <option value="blue">Dunkelblau (für helle Tasten)</option>
+  </select>
+</div>
 
 <!-- ASCII kopieren -->
 <div id="asciiBox" hidden>
@@ -41,6 +66,9 @@
 <div class="f">
   <label class="l" id="rtfLabel">Formatierter Text</label>
   <div class="bar" role="toolbar" aria-labelledby="rtfLabel">
+    <select id="font" title="Schriftart"><option>Calibri</option></select>
+    <select id="size" title="Schriftgröße (pt)"></select>
+    <span class="sep"></span>
     <button type="button" data-cmd="bold" title="Fett (Strg+B)"><b>F</b></button>
     <button type="button" data-cmd="italic" title="Kursiv (Strg+I)"><i>K</i></button>
     <button type="button" data-cmd="underline" title="Unterstrichen (Strg+U)"><u>U</u></button>
@@ -82,7 +110,37 @@ document.addEventListener("selectionchange", () => {
   const s = document.getSelection();
   if (s.rangeCount && ed.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange();
   updateBar();
+  showFont();
 });
+
+// ---------- Schriftart und -größe
+const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+for (const n of SIZES) $("size").append(new Option(n, n));
+$("size").value = "11";
+function setFonts(list) {
+  const cur = $("font").value || "Calibri";
+  $("font").replaceChildren(...list.map(f => { const o = new Option(f, f); o.style.fontFamily = `'${f}'`; return o; }));
+  $("font").value = list.includes(cur) ? cur : (list.includes("Calibri") ? "Calibri" : list[0]);
+}
+$("font").onchange = () => { restore(); document.execCommand("fontName", false, $("font").value); changed(); };
+$("size").onchange = () => {
+  // execCommand kennt nur die Stufen 1–7: mit Stufe 7 markieren und dann in pt umschreiben
+  restore();
+  document.execCommand("fontSize", false, "7");
+  ed.querySelectorAll('font[size="7"]').forEach(f => { f.removeAttribute("size"); f.style.fontSize = $("size").value + "pt"; });
+  changed();
+};
+// Anzeige in der Leiste: Schrift und Größe an der Schreibmarke
+function showFont() {
+  const s = document.getSelection();
+  if (!s.rangeCount || !ed.contains(s.anchorNode)) return;
+  const el = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement;
+  const cs = getComputedStyle(el);
+  const face = cs.fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
+  if ([...$("font").options].some(o => o.value === face)) $("font").value = face;
+  const pt = Math.round(parseFloat(cs.fontSize) * 0.75);
+  if (SIZES.includes(pt)) $("size").value = String(pt);
+}
 function restore() {
   ed.focus();
   if (range) { const s = document.getSelection(); s.removeAllRanges(); s.addRange(range); }
@@ -127,7 +185,13 @@ ed.addEventListener("paste", e => {
   document.execCommand("insertText", false, t.slice(0, room));
 });
 
+$("icon").onchange = e => { settings.icon = e.target.value; save(); fill(); };
+$("iconColor").onchange = e => { settings.iconColor = e.target.value; save(); };
+
 function fill() {
+  $("icon").value = settings.icon || "";
+  $("iconColor").value = settings.iconColor || "";
+  $("iconColorBox").hidden = !settings.icon;
   if (rtf) {
     if (document.activeElement !== ed) ed.innerHTML = settings.html || "";
     count($("rtfCount"), textLen());
@@ -147,8 +211,16 @@ function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionIn
   settings = a.payload.settings || {};
   fill();
   ws = new WebSocket("ws://127.0.0.1:" + port);
-  ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid }));
-  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; fill(); } };
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ event: registerEvent, uuid }));
+    // installierte Schriften vom Plugin holen (der Browser darf sie nicht selbst auflisten)
+    if (rtf) ws.send(JSON.stringify({ event: "sendToPlugin", action: a.action, context: uuid, payload: { getFonts: true } }));
+  };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; fill(); }
+    if (m.event === "sendToPropertyInspector" && Array.isArray(m.payload?.fonts) && m.payload.fonts.length) setFonts(m.payload.fonts);
+  };
 }
 </script>
 </body>
