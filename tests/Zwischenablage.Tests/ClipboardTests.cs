@@ -24,8 +24,9 @@ public class RichTextTests
         var r = RichText.Convert("<font color=\"#ff0000\">rot</font> <span style=\"color: rgb(0, 0, 255);\">blau</span>");
         Assert.Contains("\\red255\\green0\\blue0;", r.Rtf);
         Assert.Contains("\\red0\\green0\\blue255;", r.Rtf);
-        Assert.Contains("\\cf1 rot", r.Rtf);
-        Assert.Contains("\\cf2 blau", r.Rtf);
+        // nach der Farbe folgen Schrift und Größe (\f0\fs22 = Calibri 11)
+        Assert.Contains("\\cf1\\f0\\fs22 rot", r.Rtf);
+        Assert.Contains("\\cf2\\f0\\fs22 blau", r.Rtf);
     }
 
     [Fact]
